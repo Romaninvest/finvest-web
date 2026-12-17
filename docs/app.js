@@ -29,9 +29,9 @@ const SECTORS = [...new Set(DATA.items.map(x => x.sector))].map(s => ({ key: s, 
 const secIdx = Object.fromEntries(SECTORS.map((s, i) => [s.key, i]));
 const ST_IDX = { halal: 0, doubt: 1, haram: 2 };
 const STATUS = [
-  { label: 'Халал', hex: '#1fae5b' },
-  { label: 'Шектүү', hex: '#d9a21b' },
-  { label: 'Харам', hex: '#d23a4f' },
+  { label: 'Халал', hex: '#13803f' },
+  { label: 'Шектүү', hex: '#b07d10' },
+  { label: 'Харам', hex: '#a82638' },
 ].map(s => ({ ...s, color: new THREE.Color(s.hex) }));
 let seed = 42; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
@@ -95,8 +95,8 @@ const pool = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasic
 pool.rotation.x = -Math.PI / 2; pool.position.y = 0.01; scene.add(pool);
 
 // ---------- Жаркыраган материалдар ----------
-const GOLD = new THREE.Color('#d9a21b');
-const goldCore = new THREE.MeshBasicMaterial({ color: '#c98a12', transparent: true, opacity: 0.9 });
+const GOLD = new THREE.Color('#b07d10');
+const goldCore = new THREE.MeshBasicMaterial({ color: '#9c6c0c', transparent: true, opacity: 0.9 });
 const goldHalo = new THREE.MeshBasicMaterial({ color: GOLD, opacity: 0.18, ...ADD });
 // Жарык жыгач: ичке ачык өзөк + калың тунук нур (additive)
 function glowTube(curve, r, segs = 24, core = goldCore, halo = goldHalo) {
@@ -166,11 +166,12 @@ scene.add(new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({ vertexColors: tr
   const SW = 128, SH = 40, PER = 32, rowsA = Math.ceil(cells.length / PER);
   const atlas = document.createElement('canvas'); atlas.width = SW * PER; atlas.height = SH * rowsA;
   const ctx = atlas.getContext('2d');
-  ctx.fillStyle = '#05070c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 6; ctx.lineJoin = 'round'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   cells.forEach((k, i) => {
     const sx = i % PER, sy = Math.floor(i / PER), txt = k.item.t;
     let fs = 30; ctx.font = `800 ${fs}px system-ui, sans-serif`;
     const w = ctx.measureText(txt).width; if (w > SW - 10) { fs = Math.floor(fs * (SW - 10) / w); ctx.font = `800 ${fs}px system-ui, sans-serif`; }
+    ctx.strokeText(txt, sx * SW + SW / 2, sy * SH + SH / 2 + 1); // кара чеги — ар кандай түстө окулат
     ctx.fillText(txt, sx * SW + SW / 2, sy * SH + SH / 2 + 1);
   });
   const tex = new THREE.CanvasTexture(atlas);
@@ -201,7 +202,7 @@ scene.add(new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({ vertexColors: tr
     }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#b8860b', opacity: 0.35, ...ADD })));
+  scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#8a640a', opacity: 0.35, ...ADD })));
 }
 scene.add(glowRing(R, 0.02, 0.03), glowRing(R, H, 0.035));
 // Канаттардын чеги (секторлор ортосу)
