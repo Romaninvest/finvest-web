@@ -81,7 +81,7 @@ let seed = 42; const rnd = () => (seed = (seed * 16807) % 2147483647) / 21474836
 // ---------- Сахна ----------
 const wrap = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // телефондо 2-3х тыгыздык видеокартаны оорлотот
 renderer.setSize(innerWidth, innerHeight);
 wrap.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
@@ -92,7 +92,7 @@ camera.position.set(0, 4.2, 9.5);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 1.7, 0);
 controls.enableDamping = true; controls.enablePan = false;
-controls.minDistance = 4.5; controls.maxDistance = 16;
+controls.minDistance = 3.7; controls.maxDistance = 16; // жакын келип тикерлерди окуса болот
 controls.maxPolarAngle = Math.PI * 0.47; // жерден ылдый түшпөсүн
 controls.minPolarAngle = 0.05;
 controls.autoRotate = true; controls.autoRotateSpeed = 0.8;
@@ -148,6 +148,39 @@ kGeo.setAttribute('color', new THREE.BufferAttribute(colr, 3));
 kGeo.computeVertexNormals();
 const kMesh = new THREE.Mesh(kGeo, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .55, emissive: '#000', }));
 scene.add(kMesh);
+
+// ---------- Тикерлер ромбдордун үстүндө ----------
+// Бардык тикерлер бир canvas-атласка тартылат → бир текстура, бир меш (503 өзүнчө жазуу катырат эле)
+{
+  const SW = 128, SH = 40, PER = 32, rowsA = Math.ceil(cells.length / PER);
+  const atlas = document.createElement('canvas'); atlas.width = SW * PER; atlas.height = SH * rowsA;
+  const ctx = atlas.getContext('2d');
+  ctx.fillStyle = '#0b0f14'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  cells.forEach((k, i) => {
+    const sx = i % PER, sy = Math.floor(i / PER), txt = k.item.t;
+    let fs = 30; ctx.font = `700 ${fs}px system-ui, sans-serif`;
+    const w = ctx.measureText(txt).width; if (w > SW - 10) { fs = Math.floor(fs * (SW - 10) / w); ctx.font = `700 ${fs}px system-ui, sans-serif`; }
+    ctx.fillText(txt, sx * SW + SW / 2, sy * SH + SH / 2 + 1);
+  });
+  const tex = new THREE.CanvasTexture(atlas);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const n = cells.length, tp = new Float32Array(n * 18), tuv = new Float32Array(n * 12);
+  const AW = SW * PER, AH = SH * rowsA;
+  cells.forEach((k, i) => {
+    const w = dA * 0.30, h = rowH * 0.30, rr = R + 0.016;
+    // Сырттан караганда бурч өскөн сайын солго кетет → текст туура окулушу үчүн сол жагы a+w
+    const BL = pt(k.a + w, k.y - h, rr), BR = pt(k.a - w, k.y - h, rr), TR = pt(k.a - w, k.y + h, rr), TL = pt(k.a + w, k.y + h, rr);
+    [BL, BR, TR, BL, TR, TL].forEach((v, j) => tp.set(v, (i * 6 + j) * 3));
+    const sx = i % PER, sy = Math.floor(i / PER);
+    const u0 = sx * SW / AW, u1 = (sx + 1) * SW / AW, v1 = 1 - sy * SH / AH, v0 = 1 - (sy + 1) * SH / AH;
+    tuv.set([u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1], i * 12);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(tp, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(tuv, 2));
+  scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })));
+}
 
 // Кереге торчосу (айкаш жыгачтар)
 const latPts = [];
@@ -223,10 +256,19 @@ function textSprite(text, size = 64, color = '#f0c674') {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
   sp.scale.set(w / cv.height * 0.32, 0.32, 1); return sp;
 }
-let topLabel;
+// Түндүктөгү сан — бир эле canvas кайра тартылат (ар өзгөрүүдө жаңы текстура түзүлсө эс толуп, илова катат)
+const topCv = document.createElement('canvas'); topCv.width = 512; topCv.height = 90;
+const topCtx = topCv.getContext('2d'), topTex = new THREE.CanvasTexture(topCv);
+const topLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: topTex, transparent: true, depthWrite: false }));
+topLabel.scale.set(512 / 90 * 0.32, 0.32, 1); topLabel.position.set(0, TY + 0.95, 0); scene.add(topLabel);
+let topN = -1;
 function setTopLabel(n) {
-  if (topLabel) scene.remove(topLabel);
-  topLabel = textSprite(`${n} / ${cells.length} халал`); topLabel.position.set(0, TY + 0.95, 0); scene.add(topLabel);
+  if (n === topN) return; topN = n;
+  topCtx.clearRect(0, 0, 512, 90);
+  topCtx.font = '600 56px system-ui, sans-serif'; topCtx.fillStyle = '#f0c674';
+  topCtx.textAlign = 'center'; topCtx.textBaseline = 'middle';
+  topCtx.fillText(`${n} / ${cells.length} халал`, 256, 46);
+  topTex.needsUpdate = true;
 }
 // Сектор аттары — канаттардын алдында
 SECTORS.forEach((s, i) => {
@@ -238,31 +280,38 @@ SECTORS.forEach((s, i) => {
 
 // ---------- Скринер анимациясы ----------
 const GRAY = new THREE.Color('#3a4048');
-const sparks = [];
-let t0 = performance.now() / 1000;
+const WHITE = new THREE.Color('#ffffff');
+// Учкундар бир жолу түзүлөт, кайра ойнотууда жаңысы түзүлбөйт
+const sparkGeo = new THREE.SphereGeometry(0.05, 10, 8), sparkMat = new THREE.MeshBasicMaterial({ color: '#ffe2a0' });
+const sparks = uuks.filter((u, i) => i % 2 === 0).map(u => {
+  const m = new THREE.Mesh(sparkGeo, sparkMat); m.visible = false; scene.add(m); return { m, u };
+});
+let t0 = 0, animEnd = 0, animating = false;
 function plan() {
   t0 = performance.now() / 1000;
   cells.forEach(k => { k.at = 0.9 + k.sector * 0.32 + (ROWS - 1 - k.r) * 0.07 + rnd() * 0.25; });
   uuks.forEach(u => { u.at = 0.3 + u.s * 0.32; });
-  sparks.forEach(s => scene.remove(s.m)); sparks.length = 0;
-  SECTORS.forEach((_, i) => {
-    uuks.filter(u => u.s === i).forEach((u, j) => { if (j % 2) return;
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe2a0' }));
-      m.visible = false; scene.add(m); sparks.push({ m, u, at: u.at }); });
-  });
+  animEnd = Math.max(...cells.map(k => k.at), ...uuks.map(u => u.at)) + 1;
+  animating = true;
 }
 plan();
 document.getElementById('replay').onclick = () => { plan(); hideCard(); };
 
 const tmp = new THREE.Color();
+const stat = [document.getElementById('nH'), document.getElementById('nD'), document.getElementById('nX')];
+const shown = [-1, -1, -1];
 function update(now) {
-  const t = now / 1000 - t0; const live = [0, 0, 0];
+  if (!animating) return;                  // анимация бүткөндөн кийин эч нерсе эсептелбейт
+  let t = now / 1000 - t0;
+  if (t >= animEnd) { t = animEnd; animating = false; }   // акыркы кадр — бардыгы толук түстө
+  const live = [0, 0, 0];
   cells.forEach((k, i) => {
     const f = Math.min(1, Math.max(0, (t - k.at) / 0.35));
     if (f > 0) live[k.status]++;
     tmp.copy(GRAY).lerp(STATUS[k.status].color, f);
-    if (f > 0 && f < 1) tmp.lerp(new THREE.Color('#ffffff'), (1 - f) * 0.6); // жаркылдоо
-    for (let j = 0; j < 6; j++) colr.set([tmp.r, tmp.g, tmp.b], (i * 6 + j) * 3);
+    if (f > 0 && f < 1) tmp.lerp(WHITE, (1 - f) * 0.6); // жаркылдоо
+    for (let j = 0; j < 6; j++) { const o = (i * 6 + j) * 3; colr[o] = tmp.r; colr[o + 1] = tmp.g; colr[o + 2] = tmp.b; }
+    k.lit = f;
   });
   kGeo.attributes.color.needsUpdate = true;
   uuks.forEach(u => {
@@ -270,12 +319,10 @@ function update(now) {
     u.m.material.color.copy(WOOD).lerp(secColor[u.s], f * 0.75);
     u.m.material.emissive.copy(secColor[u.s]).multiplyScalar(f > 0 && f < 1 ? (1 - f) * 0.8 : 0);
   });
-  sparks.forEach(s => { const f = (t - s.at) / 0.7; s.m.visible = f > 0 && f < 1;
+  sparks.forEach(s => { const f = (t - s.u.at) / 0.7; s.m.visible = f > 0 && f < 1;
     if (s.m.visible) s.m.position.copy(s.u.curve.getPoint(1 - f)); });
-  document.getElementById('nH').textContent = live[0];
-  document.getElementById('nD').textContent = live[1];
-  document.getElementById('nX').textContent = live[2];
-  if (!topLabel || topLabel.userData.n !== live[0]) { setTopLabel(live[0]); topLabel.userData.n = live[0]; }
+  for (let s = 0; s < 3; s++) if (shown[s] !== live[s]) { shown[s] = live[s]; stat[s].textContent = live[s]; }
+  setTopLabel(live[0]);
 }
 
 // ---------- Ромбду басуу ----------
