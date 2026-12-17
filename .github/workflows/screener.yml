@@ -6,7 +6,7 @@ on:
   workflow_dispatch:           # Actions бетинен колго иштетүү
   push:
     branches: [main]
-    paths: ["docs/**"]         # илова өзгөрсө — сайт кайра жайгаштырылат
+    paths: ["docs/**"]         # мини-тиркеме өзгөрсө — сайт кайра жайгаштырылат
 
 permissions:
   contents: write

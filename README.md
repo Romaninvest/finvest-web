@@ -1,9 +1,9 @@
 # Finvest — Халал боз үй
 
-@FinvestKGBot Telegram ботунун мини-иловасы: S&P 500 компаниялары 3D боз үйдө.
+@FinvestKGBot Telegram ботунун мини-тиркемеси: S&P 500 компаниялары 3D боз үйдө.
 Кереге ромбу = компания, уук = сектор, түндүк = жалпы жыйынтык.
 
-- `docs/` — илова (GitHub Pages ушул папканы жайгаштырат) жана `data.json`.
+- `docs/` — мини-тиркеме (GitHub Pages ушул папканы жайгаштырат) жана `data.json`.
 - `screener.py` — AAOIFI №21 текшерүүсү (Yahoo Finance маалыматы), `docs/data.json` жазат.
 - `.github/workflows/screener.yml` — скринерди Дүйшөмбү–Жума 04:30 (Бишкек) иштетип, сайтты жаңылайт.
 
