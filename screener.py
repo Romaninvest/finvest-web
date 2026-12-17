@@ -45,13 +45,33 @@ def load_list() -> list[dict]:
             for r in csv.DictReader(io.StringIO(raw))]
 
 
+def _num(v, nd=2):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if f != f else round(f, nd)  # NaN → None
+
+
 def to_item(row: dict, res: halal.HalalResult, info: dict) -> dict:
+    """Ботко окшош акция карточкасы + халал эсеби. Баалар — скринер иштеген учурдагы (күнүнө бир жолу)."""
+    price = _num(info.get("currentPrice") or info.get("regularMarketPrice"))
+    prev = _num(info.get("regularMarketPreviousClose"))  # расмий жабылуу (after-hours эмес)
+    div_rate = _num(info.get("dividendRate"), 4)
+    from market import tradingview_url
     return {
         "t": row["t"],
-        "name": row["name"],
+        "name": info.get("longName") or row["name"],
         "sector": row["sector"],
         "status": STATUS.get(res.status, "doubt"),
         "mcap": info.get("marketCap"),
+        "price": price,
+        "chg": _num((price / prev - 1) * 100) if price and prev else None,
+        "pe": _num(info.get("trailingPE"), 1) if (_num(info.get("trailingPE")) or 0) > 0 else None,
+        "low52": _num(info.get("fiftyTwoWeekLow")),
+        "high52": _num(info.get("fiftyTwoWeekHigh")),
+        "div": _num(div_rate / price * 100) if div_rate and price else None,
+        "tv": tradingview_url({"ticker": row["t"], "exchange": info.get("exchange", "")}),
         "industry": res.industry,
         "note": res.industry_note,
         "ratios": [{"name": r.name, "value": None if r.value is None else round(r.value, 2), "limit": r.limit}
