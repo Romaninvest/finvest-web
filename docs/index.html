@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ky">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Халал боз үй — Finvest</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0f1419; color: #e8e2d6; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  #scene { position: fixed; inset: 0; touch-action: none; }
+  .top { position: fixed; top: 0; left: 0; right: 0; padding: 14px 16px 0; pointer-events: none; }
+  .top h1, .top .sub { padding-right: 110px; }
+  .stats span { white-space: nowrap; }
+  .top h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: .3px; }
+  .top .sub { font-size: 12px; color: #9a9384; margin-top: 2px; }
+  .stats { display: flex; gap: 14px; margin-top: 10px; font-size: 13px; }
+  .stats b { font-weight: 600; }
+  .dot { display: inline-block; width: 9px; height: 9px; transform: rotate(45deg); margin-right: 6px; vertical-align: 1px; }
+  .btn { position: fixed; right: 14px; top: 14px; background: #2a2218; color: #f0c674; border: 1px solid #5c4422;
+         border-radius: 10px; padding: 8px 12px; font-size: 13px; cursor: pointer; }
+  .card { position: fixed; left: 12px; right: 12px; bottom: 12px; background: #1b2128; border: 1px solid #2f3842;
+          border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.5; transform: translateY(140%);
+          transition: transform .25s ease; max-height: 55vh; overflow-y: auto; }
+  .card.show { transform: none; }
+  .card .t { font-size: 16px; font-weight: 600; }
+  .card .m { color: #9a9384; font-size: 12px; }
+  .hint { position: fixed; bottom: 14px; width: 100%; text-align: center; font-size: 12px; color: #6f695e; pointer-events: none; transition: opacity .4s; }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div class="top">
+  <h1>Халал боз үй</h1>
+  <div class="sub">Скринердин маалыматы жүктөлүп жатат…</div>
+  <div class="stats">
+    <span><span class="dot" style="background:#6fbf3a"></span><b id="nH">0</b> халал</span>
+    <span><span class="dot" style="background:#f0a428"></span><b id="nD">0</b> шектүү</span>
+    <span><span class="dot" style="background:#e5484d"></span><b id="nX">0</b> харам</span>
+  </div>
+</div>
+<button class="btn" id="replay">↻ Скринер</button>
+<div class="hint" id="hint">Ромб = компания · уук = сектор · түндүк = жыйынтык<br>Манжа менен айландырыңыз · ромбду басыңыз</div>
+<div class="card" id="card"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------- Маалымат: screener.py жазган data.json ----------
+const SECTOR_KY = {
+  'Information Technology': 'Технология', 'Health Care': 'Саламаттык', 'Financials': 'Каржы',
+  'Consumer Discretionary': 'Керектөө (цикл.)', 'Industrials': 'Өнөр жай', 'Communication Services': 'Байланыш',
+  'Energy': 'Энергетика', 'Materials': 'Чийки зат', 'Utilities': 'Коммуналдык', 'Real Estate': 'Кыймылсыз мүлк',
+  'Consumer Staples': 'Керектөө (тур.)',
+};
+let DATA;
+try {
+  DATA = await (await fetch('data.json', { cache: 'no-store' })).json();
+} catch (e) {
+  document.querySelector('.sub').textContent = 'Скринердин маалыматы азырынча жок — бир аздан кийин кайра ачыңыз.';
+  throw e;
+}
+const SECTORS = [...new Set(DATA.items.map(x => x.sector))].map(s => ({ key: s, name: SECTOR_KY[s] || s }));
+const secIdx = Object.fromEntries(SECTORS.map((s, i) => [s.key, i]));
+const ST_IDX = { halal: 0, doubt: 1, haram: 2 };
+{ const d = new Date(DATA.updated);
+  document.querySelector('.sub').textContent =
+    `S&P 500 · ${d.toLocaleDateString('ru-RU')} ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} · AAOIFI`; }
+const STATUS = [
+  { key: 'halal', label: 'Халал', color: new THREE.Color('#6fbf3a') },
+  { key: 'doubt', label: 'Шектүү', color: new THREE.Color('#f0a428') },
+  { key: 'haram', label: 'Харам', color: new THREE.Color('#e5484d') },
+];
+let seed = 42; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// ---------- Сахна ----------
+const wrap = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+wrap.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0f1419');
+scene.fog = new THREE.Fog('#0f1419', 18, 45);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 4.2, 9.5);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.7, 0);
+controls.enableDamping = true; controls.enablePan = false;
+controls.minDistance = 4.5; controls.maxDistance = 16;
+controls.maxPolarAngle = Math.PI * 0.47; // жерден ылдый түшпөсүн
+controls.minPolarAngle = 0.05;
+controls.autoRotate = true; controls.autoRotateSpeed = 0.8;
+controls.addEventListener('start', () => { controls.autoRotate = false; document.getElementById('hint').style.opacity = 0; });
+
+scene.add(new THREE.HemisphereLight('#fff2dc', '#1a1f26', 1.1));
+const sun = new THREE.DirectionalLight('#ffffff', 1.2); sun.position.set(5, 9, 6); scene.add(sun);
+
+const WOOD = new THREE.Color('#c08a3e');
+const woodMat = new THREE.MeshStandardMaterial({ color: WOOD, roughness: .7 });
+
+// Жер (кийиз)
+const floor = new THREE.Mesh(new THREE.CircleGeometry(6.5, 64), new THREE.MeshStandardMaterial({ color: '#1c2229', roughness: 1 }));
+floor.rotation.x = -Math.PI / 2; scene.add(floor);
+const ring = new THREE.Mesh(new THREE.RingGeometry(3.05, 3.12, 96), new THREE.MeshBasicMaterial({ color: '#3a2c18' }));
+ring.rotation.x = -Math.PI / 2; ring.position.y = .005; scene.add(ring);
+
+// ---------- Кереге ----------
+const R = 3, H = 1.6, ROWS = 11;
+const DOOR = { cols: [0, 1], rows: 7 }; // эшик: 2 тилке, ылдыйкы 7 катар бош
+const COLS = Math.max(30, Math.ceil((DATA.items.length + DOOR.cols.length * DOOR.rows) / ROWS));
+const dA = Math.PI * 2 / COLS, rowH = H / (ROWS + 1);
+const isDoor = (c, r) => DOOR.cols.includes(c) && r < DOOR.rows;
+const ang = (c) => (c + 0.5) * dA + Math.PI / 2 + dA; // эшик алдыда (камерага карай)
+
+// Компаниялар тилкелерге ирети менен толтурулат (сектор боюнча сорттолгон) → ар бир сектор бир канат
+const cells = [], colSector = [];
+{ let n = 0;
+  for (let c = 0; c < COLS; c++) {
+    const cnt = {};
+    for (let r = 0; r < ROWS; r++) {
+      if (isDoor(c, r) || n >= DATA.items.length) continue;
+      const it = DATA.items[n++], s = secIdx[it.sector];
+      cnt[s] = (cnt[s] || 0) + 1;
+      cells.push({ c, r, a: ang(c) + (r % 2 ? dA / 2 : 0), y: (r + 1) * rowH, sector: s, status: ST_IDX[it.status] ?? 1, item: it });
+    }
+    const top = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+    colSector[c] = top ? +top[0] : (colSector[c - 1] ?? 0);
+  }
+}
+
+// Ромбдор — бир геометрия, ар бир ромбго 2 үч бурчтук
+const pos = new Float32Array(cells.length * 6 * 3), colr = new Float32Array(cells.length * 6 * 3);
+const pt = (a, y, rr = R + 0.01) => [Math.cos(a) * rr, y, Math.sin(a) * rr];
+cells.forEach((k, i) => {
+  const w = dA * 0.42, h = rowH * 0.85;
+  const L = pt(k.a - w, k.y), Rt = pt(k.a + w, k.y), T = pt(k.a, k.y + h), B = pt(k.a, k.y - h);
+  [L, B, Rt, L, Rt, T].forEach((v, j) => pos.set(v, (i * 6 + j) * 3));
+});
+const kGeo = new THREE.BufferGeometry();
+kGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+kGeo.setAttribute('color', new THREE.BufferAttribute(colr, 3));
+kGeo.computeVertexNormals();
+const kMesh = new THREE.Mesh(kGeo, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .55, emissive: '#000', }));
+scene.add(kMesh);
+
+// Кереге торчосу (айкаш жыгачтар)
+const latPts = [];
+const slope = (dA / 2) / rowH;
+for (let k = 0; k < COLS; k++) {
+  const a0 = k * dA + Math.PI / 2 + dA + dA / 2; // ромбдордун ортосундагы боштук аркылуу өтөт
+  for (const dir of [1, -1]) {
+    const N = 24;
+    for (let i = 0; i < N; i++) {
+      const y1 = i / N * H, y2 = (i + 1) / N * H;
+      latPts.push(...pt(a0 + dir * slope * y1, y1, R), ...pt(a0 + dir * slope * y2, y2, R));
+    }
+  }
+}
+const latGeo = new THREE.BufferGeometry(); latGeo.setAttribute('position', new THREE.Float32BufferAttribute(latPts, 3));
+scene.add(new THREE.LineSegments(latGeo, new THREE.LineBasicMaterial({ color: '#8a6430', transparent: true, opacity: .55 })));
+
+// Керегенин үстү жана асты (чамбар)
+for (const y of [0.02, H]) {
+  const t = new THREE.Mesh(new THREE.TorusGeometry(R, 0.035, 8, 120), woodMat);
+  t.rotation.x = Math.PI / 2; t.position.y = y; scene.add(t);
+}
+// Канаттардын чеги (секторлор ортосу)
+for (let c = 0; c < COLS; c++) if (colSector[c] !== colSector[(c + COLS - 1) % COLS]) {
+  const a = ang(c) - dA / 2;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, H, 6), woodMat);
+  post.position.set(Math.cos(a) * R, H / 2, Math.sin(a) * R); scene.add(post);
+}
+// Эшик
+{ const a = ang(1) - dA / 2 + 0.0, dh = DOOR.rows * rowH;
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.06, dh, dA * 2 * R * 0.95), new THREE.MeshStandardMaterial({ color: '#7a2e1f', roughness: .6 }));
+  door.position.set(Math.cos(a) * (R + 0.02), dh / 2, Math.sin(a) * (R + 0.02)); door.rotation.y = -a; scene.add(door);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, dA * 2 * R * 1.05), woodMat);
+  frame.position.set(Math.cos(a) * (R + 0.03), dh + 0.04, Math.sin(a) * (R + 0.03)); frame.rotation.y = -a; scene.add(frame); }
+
+// ---------- Ууктар ----------
+const TY = H + 1.75, TR = 0.72;
+const secStats = SECTORS.map(() => [0, 0, 0]); cells.forEach(k => secStats[k.sector][k.status]++);
+const secColor = secStats.map(s => { const n = s[0] + s[1] + s[2], h = s[0] / n;
+  return h > .42 ? STATUS[0].color : h > .22 ? STATUS[1].color : STATUS[2].color; });
+const UUK = 72, uuks = [];
+for (let i = 0; i < UUK; i++) {
+  const a = (i + 0.5) / UUK * Math.PI * 2 + Math.PI / 2 + dA;
+  let c = Math.floor(((a - Math.PI / 2 - dA) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) / dA);
+  const s = colSector[c];
+  const P = (rr, y) => new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr);
+  const curve = new THREE.CatmullRomCurve3([P(R, H), P(R * 0.9, H + 0.3), P(R * 0.6, H + 1.05), P(TR + 0.05, TY - 0.05)]);
+  const mat = new THREE.MeshStandardMaterial({ color: WOOD.clone(), roughness: .6, emissive: new THREE.Color('#000') });
+  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.028, 6, false), mat);
+  scene.add(m); uuks.push({ m, s, curve });
+}
+
+// ---------- Түндүк ----------
+const tunduk = new THREE.Group(); tunduk.position.y = TY; scene.add(tunduk);
+const tRing = new THREE.Mesh(new THREE.TorusGeometry(TR, 0.07, 10, 64), woodMat);
+tRing.rotation.x = Math.PI / 2; tunduk.add(tRing);
+for (const o of [-0.32, 0, 0.32]) {
+  const half = Math.sqrt(TR * TR - o * o);
+  for (const axis of ['x', 'z']) {
+    const A = axis === 'x' ? new THREE.Vector3(-half, 0, o) : new THREE.Vector3(o, 0, -half);
+    const B = axis === 'x' ? new THREE.Vector3(half, 0, o) : new THREE.Vector3(o, 0, half);
+    const M = A.clone().add(B).multiplyScalar(0.5); M.y = 0.42;
+    tunduk.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(A, M, B), 20, 0.035, 6, false),
+      new THREE.MeshStandardMaterial({ color: '#d9a24a', roughness: .5, emissive: '#3a2400' })));
+  }
+}
+// Түндүктөгү жазуу
+function textSprite(text, size = 64, color = '#f0c674') {
+  const cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+  ctx.font = `600 ${size}px system-ui, sans-serif`;
+  const w = Math.ceil(ctx.measureText(text).width) + 20; cv.width = w; cv.height = size * 1.4;
+  ctx.font = `600 ${size}px system-ui, sans-serif`; ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.fillText(text, 10, cv.height / 2);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
+  sp.scale.set(w / cv.height * 0.32, 0.32, 1); return sp;
+}
+let topLabel;
+function setTopLabel(n) {
+  if (topLabel) scene.remove(topLabel);
+  topLabel = textSprite(`${n} / ${cells.length} халал`); topLabel.position.set(0, TY + 0.95, 0); scene.add(topLabel);
+}
+// Сектор аттары — канаттардын алдында
+SECTORS.forEach((s, i) => {
+  const cs = colSector.map((v, c) => v === i ? c : -1).filter(c => c >= 0); if (!cs.length) return;
+  const a = ang((cs[0] + cs[cs.length - 1]) / 2);
+  const sp = textSprite(s.name, 44, '#c9bfae'); sp.scale.multiplyScalar(0.8);
+  sp.position.set(Math.cos(a) * (R + 0.75), 0.25, Math.sin(a) * (R + 0.75)); scene.add(sp);
+});
+
+// ---------- Скринер анимациясы ----------
+const GRAY = new THREE.Color('#3a4048');
+const sparks = [];
+let t0 = performance.now() / 1000;
+function plan() {
+  t0 = performance.now() / 1000;
+  cells.forEach(k => { k.at = 0.9 + k.sector * 0.32 + (ROWS - 1 - k.r) * 0.07 + rnd() * 0.25; });
+  uuks.forEach(u => { u.at = 0.3 + u.s * 0.32; });
+  sparks.forEach(s => scene.remove(s.m)); sparks.length = 0;
+  SECTORS.forEach((_, i) => {
+    uuks.filter(u => u.s === i).forEach((u, j) => { if (j % 2) return;
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffe2a0' }));
+      m.visible = false; scene.add(m); sparks.push({ m, u, at: u.at }); });
+  });
+}
+plan();
+document.getElementById('replay').onclick = () => { plan(); hideCard(); };
+
+const tmp = new THREE.Color();
+function update(now) {
+  const t = now / 1000 - t0; const live = [0, 0, 0];
+  cells.forEach((k, i) => {
+    const f = Math.min(1, Math.max(0, (t - k.at) / 0.35));
+    if (f > 0) live[k.status]++;
+    tmp.copy(GRAY).lerp(STATUS[k.status].color, f);
+    if (f > 0 && f < 1) tmp.lerp(new THREE.Color('#ffffff'), (1 - f) * 0.6); // жаркылдоо
+    for (let j = 0; j < 6; j++) colr.set([tmp.r, tmp.g, tmp.b], (i * 6 + j) * 3);
+  });
+  kGeo.attributes.color.needsUpdate = true;
+  uuks.forEach(u => {
+    const f = Math.min(1, Math.max(0, (t - u.at) / 0.6));
+    u.m.material.color.copy(WOOD).lerp(secColor[u.s], f * 0.75);
+    u.m.material.emissive.copy(secColor[u.s]).multiplyScalar(f > 0 && f < 1 ? (1 - f) * 0.8 : 0);
+  });
+  sparks.forEach(s => { const f = (t - s.at) / 0.7; s.m.visible = f > 0 && f < 1;
+    if (s.m.visible) s.m.position.copy(s.u.curve.getPoint(1 - f)); });
+  document.getElementById('nH').textContent = live[0];
+  document.getElementById('nD').textContent = live[1];
+  document.getElementById('nX').textContent = live[2];
+  if (!topLabel || topLabel.userData.n !== live[0]) { setTopLabel(live[0]); topLabel.userData.n = live[0]; }
+}
+
+// ---------- Ромбду басуу ----------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let down = null;
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  ndc.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(kMesh)[0];
+  if (!hit) { hideCard(); return; }
+  const k = cells[Math.floor(hit.faceIndex / 2)];
+  const st = secStats[k.sector], n = st[0] + st[1] + st[2];
+  const card = document.getElementById('card');
+  const it = k.item;
+  const ratios = it.ratios.map(r => r.value == null
+    ? `<div>▫️ ${esc(r.name)}: <span class="m">маалымат жок</span></div>`
+    : `<div>${r.value < r.limit ? '✅' : '❌'} ${esc(r.name)}: <b>${r.value.toFixed(1)}%</b> <span class="m">(чек ${r.limit}%)</span></div>`).join('');
+  const note = it.note && !it.reasons.length ? `<div>ℹ️ ${esc(it.note)}</div>` : '';
+  card.innerHTML = `<div class="t">${esc(it.t)} · ${esc(it.name)} <span style="color:#${STATUS[k.status].color.getHexString()}">· ${STATUS[k.status].label}</span></div>
+    <div class="m">${esc(SECTORS[k.sector].name)}${it.industry ? ' · ' + esc(it.industry) : ''} — секторда ${st[0]} халал / ${n}</div>
+    ${ratios}${note}
+    <div class="m" style="margin-top:4px">Фатва эмес, маалымат гана · AAOIFI №21 · Yahoo Finance</div>`;
+  card.classList.add('show');
+});
+function hideCard() { document.getElementById('card').classList.remove('show'); }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// Боз үй (туурасы ~8) экранга толук батсын: тар экранда камера алысыраак турат
+function fitCamera() {
+  const halfV = THREE.MathUtils.degToRad(camera.fov / 2);
+  const d = Math.max(9.5, 4.0 / (Math.tan(halfV) * camera.aspect));
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  camera.position.copy(controls.target).addScaledVector(dir, d);
+  controls.maxDistance = d * 1.6;
+  scene.fog.near = d + 3; scene.fog.far = d + 22;
+}
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); fitCamera();
+});
+fitCamera();
+
+renderer.setAnimationLoop(now => { update(now); controls.update(); renderer.render(scene, camera); });
+if (window.Telegram?.WebApp) { Telegram.WebApp.ready(); Telegram.WebApp.expand(); }
+</script>
+</body>
+</html>
